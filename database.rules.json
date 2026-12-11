@@ -1,0 +1,50 @@
+{
+  "rules": {
+    "Users": {
+      "$uid": {
+        ".read": "auth != null",
+        ".write": "auth != null && auth.uid === $uid && newData.val() === true"
+      }
+    },
+    "Chats": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        "$id": {
+          ".validate": "newData.hasChild('companionId') && ((newData.child('pinned').val() === true) === newData.child('pinTime').exists())",
+          "companionId": {
+            ".write": "auth != null && newData.isString() && $uid !== newData.val() && (auth.uid === $uid || auth.uid === newData.val()) && (data.val() === newData.val() || !data.exists()) && root.child('Users').child($uid).val() === true && root.child('Users').child(newData.val()).val() === true && ($id === $uid + ':' + newData.val() || $id === newData.val() + ':' + $uid)",
+            ".validate": "newData.parent().parent().parent().parent().child('Dialogs').child($id).child('members').child($uid).val() === true && newData.parent().parent().parent().parent().child('Dialogs').child($id).child('members').child(newData.val()).val() === true"
+          },
+          "pinned": {
+            ".write": "auth != null && auth.uid === $uid && data.parent().child('companionId').exists() && newData.isBoolean()"
+          },
+          "pinTime": {
+            ".write": "auth != null && auth.uid === $uid && data.parent().child('companionId').exists() && (!newData.exists() || (newData.isNumber() && newData.val() === now))"
+          }
+        }
+      }
+    },
+    "Dialogs": {
+      "$id": {
+        ".read": "auth != null && data.child('members').child(auth.uid).val() === true",
+        "members": {
+          "$uid": {
+            ".write": "auth != null && newData.val() === true && ($id.beginsWith(auth.uid + ':') || $id.endsWith(':' + auth.uid)) && ($id.beginsWith($uid + ':') || $id.endsWith(':' + $uid)) && root.child('Users').child($uid).val() === true",
+            ".validate": "newData.parent().child(auth.uid).val() === true"
+          }
+        },
+        "messages": {
+          ".indexOn": ["timestamp"],
+          "$message": {
+            ".write": "auth != null && root.child('Dialogs').child($id).child('members').child(auth.uid).val() === true && !data.exists() && newData.exists() && newData.child('senderId').val() === auth.uid",
+            ".validate": "newData.hasChildren(['senderId', 'text', 'timestamp'])",
+            "senderId": { ".validate": "newData.isString()" },
+            "text": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 2000" },
+            "timestamp": { ".validate": "newData.isNumber() && newData.val() === now" },
+            "$other": { ".validate": false }
+          }
+        }
+      }
+    }
+  }
+}
