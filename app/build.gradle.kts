@@ -20,8 +20,14 @@ android {
 
     flavorDimensions += "backend"
     productFlavors {
-        create("demo") { dimension = "backend" }
-        create("online") { dimension = "backend" }
+        create("online") {
+            dimension = "backend"
+            isDefault = true
+        }
+        create("demo") {
+            dimension = "backend"
+            applicationIdSuffix = ".demo"
+        }
     }
 }
 

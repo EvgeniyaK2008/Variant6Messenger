@@ -1,8 +1,15 @@
 package ru.practice.variant6;
 
+import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Context;
+import android.text.InputType;
+import android.widget.EditText;
+import android.widget.LinearLayout;
 
+import com.google.android.gms.tasks.Task;
 import com.google.firebase.FirebaseApp;
+import com.google.firebase.auth.AuthResult;
 import com.google.firebase.FirebaseOptions;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.database.DataSnapshot;
@@ -25,12 +32,14 @@ import java.util.List;
 import java.util.Map;
 
 final class Backend implements ChatStore {
+    private final Activity activity;
     private final Context context;
     private DatabaseReference root;
     private String uid;
 
-    Backend(Context context) {
-        this.context = context.getApplicationContext();
+    Backend(Activity activity) {
+        this.activity = activity;
+        this.context = activity.getApplicationContext();
     }
 
     @Override
@@ -50,10 +59,75 @@ final class Backend implements ChatStore {
             publishProfile(ready, error);
             return;
         }
-        auth.signInAnonymously().addOnSuccessListener(result -> {
-            uid = result.getUser().getUid();
-            publishProfile(ready, error);
-        }).addOnFailureListener(exception -> error.receive("Не удалось войти в Firebase."));
+        showSignIn(auth, ready, error);
+    }
+
+    private void showSignIn(FirebaseAuth auth, Result<String> ready, Result<String> error) {
+        LinearLayout form = new LinearLayout(activity);
+        form.setOrientation(LinearLayout.VERTICAL);
+        int padding = Math.round(24 * activity.getResources().getDisplayMetrics().density);
+        form.setPadding(padding, 0, padding, 0);
+
+        EditText email = new EditText(activity);
+        email.setHint("Электронная почта");
+        email.setSingleLine(true);
+        email.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+        form.addView(email);
+
+        EditText password = new EditText(activity);
+        password.setHint("Пароль");
+        password.setSingleLine(true);
+        password.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        form.addView(password);
+
+        AlertDialog signIn = new AlertDialog.Builder(activity)
+                .setTitle("Аккаунт приложения").setView(form)
+                .setPositiveButton("Войти", null)
+                .setNeutralButton("Создать аккаунт", null)
+                .setNegativeButton("Отмена", (dialog, button) -> error.receive("Войдите, чтобы открыть чаты."))
+                .setOnCancelListener(dialog -> error.receive("Войдите, чтобы открыть чаты."))
+                .create();
+        signIn.setOnShowListener(dialog -> {
+            signIn.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view ->
+                    authenticate(auth, signIn, email, password, false, ready, error));
+            signIn.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(view ->
+                    authenticate(auth, signIn, email, password, true, ready, error));
+        });
+        signIn.show();
+    }
+
+    private void authenticate(FirebaseAuth auth, AlertDialog dialog, EditText email, EditText password,
+                              boolean create, Result<String> ready, Result<String> error) {
+        String address = email.getText().toString().trim();
+        String secret = password.getText().toString();
+        if (!android.util.Patterns.EMAIL_ADDRESS.matcher(address).matches()) {
+            email.setError("Введите адрес электронной почты.");
+            return;
+        }
+        if (secret.isEmpty() || (create && secret.length() < 6)) {
+            password.setError(create ? "Используйте минимум 6 символов." : "Введите пароль.");
+            return;
+        }
+
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(false);
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(false);
+        dialog.setCancelable(false);
+        Task<AuthResult> request = create ? auth.createUserWithEmailAndPassword(address, secret)
+                : auth.signInWithEmailAndPassword(address, secret);
+        request.addOnCompleteListener(activity, task -> {
+            if (task.isSuccessful() && auth.getCurrentUser() != null) {
+                uid = auth.getCurrentUser().getUid();
+                dialog.dismiss();
+                publishProfile(ready, error);
+                return;
+            }
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(true);
+            dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(true);
+            dialog.setCancelable(true);
+            password.setError("Не удалось выполнить запрос. Проверьте данные и подключение.");
+        });
     }
 
     private FirebaseApp firebaseApp() throws Exception {
